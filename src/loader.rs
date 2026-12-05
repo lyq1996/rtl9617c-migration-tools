@@ -44,13 +44,37 @@ pub fn plan(current: &[u8], upload: &[u8]) -> Result<Plan, String> {
         }
     }
 
-    fip::preserves_device(upload, current)?;
+    fip::preserves_layout(upload, current)?;
 
     let entry = parsed[0].require(&UUID_BL33, "BL33/U-Boot")?.clone();
-    let digests = fip::payload_digests(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
-        .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
-    let board = board::identify(&digests);
-    let unknown_variant = !board::known_boot(&digests);
+    let current_digests =
+        fip::payload_digests(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
+            .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
+    let upload_digests =
+        fip::payload_digests(&upload[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
+            .map_err(|error| format!("The uploaded image cannot be parsed: {error}"))?;
+
+    let board = board::identify_boot(&current_digests);
+    let unknown_variant = board.is_none();
+
+    if let Some(unit) = board {
+        // Firmware batches change BL2/BL31 bytes without changing the model.
+        // Accept a cross-batch image as long as both ends are known variants
+        // of the same model; never accept a different model.
+        let upload_board = board::identify_boot(&upload_digests).ok_or_else(|| {
+            "The uploaded image's BL2/BL31 are not a known firmware variant".to_string()
+        })?;
+        if upload_board.compatible != unit.compatible {
+            return Err(format!(
+                "The uploaded boot image is for {} ({}); this unit is a {} ({})",
+                upload_board.name, upload_board.compatible, unit.name, unit.compatible
+            ));
+        }
+    } else {
+        // Unknown device: keep the old safety net, byte-for-byte BL2/BL31.
+        fip::preserves_device(upload, current)?;
+    }
+
     let warning = if unknown_variant {
         "The device's BL2/BL31 are not in the known board table; flashing an \
          unknown variant requires manual confirmation"

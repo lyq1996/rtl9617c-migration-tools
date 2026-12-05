@@ -5,13 +5,48 @@ use std::sync::OnceLock;
 use crate::embedded::BOARD_SOURCES;
 use crate::fip::PayloadDigests;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub bl2: [u8; 32],
+    pub bl31: [u8; 32],
+    pub bl33: [u8; 32],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Board {
     pub name: String,
     pub compatible: String,
+    /// The original stock fingerprint, kept as the primary one.
     pub bl2: [u8; 32],
     pub bl31: [u8; 32],
     pub bl33: [u8; 32],
+    /// Additional firmware batches of the same model. Only BL2/BL31 are
+    /// security-relevant here; BL3 is recorded for exact identification.
+    pub variants: Vec<Fingerprint>,
+}
+
+impl Board {
+    pub fn fingerprints(&self) -> impl Iterator<Item = Fingerprint> + '_ {
+        std::iter::once(Fingerprint {
+            bl2: self.bl2,
+            bl31: self.bl31,
+            bl33: self.bl33,
+        })
+        .chain(self.variants.iter().copied())
+    }
+
+    pub fn matches_boot(&self, digests: &PayloadDigests) -> bool {
+        self.fingerprints()
+            .any(|fingerprint| fingerprint.bl2 == digests.bl2 && fingerprint.bl31 == digests.bl31)
+    }
+
+    pub fn matches_exact(&self, digests: &PayloadDigests) -> bool {
+        self.fingerprints().any(|fingerprint| {
+            fingerprint.bl2 == digests.bl2
+                && fingerprint.bl31 == digests.bl31
+                && fingerprint.bl33 == digests.bl33
+        })
+    }
 }
 
 fn parse_digest(source: &str, key: &str) -> Result<[u8; 32], String> {
@@ -27,17 +62,50 @@ fn parse_digest(source: &str, key: &str) -> Result<[u8; 32], String> {
     Ok(digest)
 }
 
+fn parse_variants(source: &str) -> Result<Vec<Fingerprint>, String> {
+    let mut variants = Vec::new();
+    for item in source.split(';') {
+        let item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = item.split(',').map(str::trim).collect();
+        if parts.len() != 3 {
+            return Err("each variant must be `bl2,bl31,bl33`".to_string());
+        }
+        variants.push(Fingerprint {
+            bl2: parse_digest(parts[0], "variant bl2")?,
+            bl31: parse_digest(parts[1], "variant bl31")?,
+            bl33: parse_digest(parts[2], "variant bl33")?,
+        });
+    }
+    Ok(variants)
+}
+
 fn parse(source: &str) -> Result<Board, String> {
     let mut fields: Vec<(String, String)> = Vec::new();
+    let mut pending = String::new();
     for (number, line) in source.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else {
+        let joined = if let Some(head) = line.strip_suffix('\\') {
+            pending.push_str(head.trim());
+            pending.push(' ');
+            continue;
+        } else {
+            let mut complete = std::mem::take(&mut pending);
+            complete.push_str(line);
+            complete
+        };
+        let Some((key, value)) = joined.split_once('=') else {
             return Err(format!("line {}: expected `key = value`", number + 1));
         };
         fields.push((key.trim().to_string(), value.trim().to_string()));
+    }
+    if !pending.is_empty() {
+        return Err("the last value ends with a continuation".to_string());
     }
 
     let take = |wanted: &str| -> Result<String, String> {
@@ -49,10 +117,18 @@ fn parse(source: &str) -> Result<Board, String> {
     };
 
     for (key, _) in &fields {
-        if !matches!(key.as_str(), "name" | "compatible" | "bl2" | "bl31" | "bl33") {
+        if !matches!(
+            key.as_str(),
+            "name" | "compatible" | "bl2" | "bl31" | "bl33" | "variants"
+        ) {
             return Err(format!("unknown key `{key}`"));
         }
     }
+
+    let variants = match fields.iter().find(|(key, _)| key == "variants") {
+        Some((_, value)) => parse_variants(value)?,
+        None => Vec::new(),
+    };
 
     Ok(Board {
         name: take("name")?,
@@ -60,6 +136,7 @@ fn parse(source: &str) -> Result<Board, String> {
         bl2: parse_digest(&take("bl2")?, "bl2")?,
         bl31: parse_digest(&take("bl31")?, "bl31")?,
         bl33: parse_digest(&take("bl33")?, "bl33")?,
+        variants,
     })
 }
 
@@ -78,21 +155,23 @@ pub fn all() -> &'static [Board] {
 }
 
 pub fn identify(digests: &PayloadDigests) -> Option<&'static Board> {
-    all().iter().find(|board| {
-        board.bl2 == digests.bl2 && board.bl31 == digests.bl31 && board.bl33 == digests.bl33
-    })
+    all().iter().find(|board| board.matches_exact(digests))
+}
+
+/// Identify a unit by its boot chain only. BL33 is rewritten by this tool,
+/// so it cannot be part of the model check.
+pub fn identify_boot(digests: &PayloadDigests) -> Option<&'static Board> {
+    all().iter().find(|board| board.matches_boot(digests))
 }
 
 pub fn known_boot(digests: &PayloadDigests) -> bool {
-    all()
-        .iter()
-        .any(|board| board.bl2 == digests.bl2 && board.bl31 == digests.bl31)
+    identify_boot(digests).is_some()
 }
 
 fn boot_candidates(digests: &PayloadDigests) -> Vec<&'static Board> {
     all()
         .iter()
-        .filter(|board| board.bl2 == digests.bl2 && board.bl31 == digests.bl31)
+        .filter(|board| board.matches_boot(digests))
         .collect()
 }
 
@@ -118,7 +197,7 @@ pub fn describe(digests: &PayloadDigests) -> String {
     let exact: Vec<&'static Board> = candidates
         .iter()
         .copied()
-        .filter(|board| board.bl33 == digests.bl33)
+        .filter(|board| board.matches_exact(digests))
         .collect();
     let shown = if exact.is_empty() {
         &candidates
@@ -269,6 +348,47 @@ mod tests {
         assert_eq!(pt1500.bl2, pt1570.bl2);
         assert_eq!(pt1500.bl31, pt1570.bl31);
         assert_ne!(pt1500.bl33, pt1570.bl33);
+    }
+
+    #[test]
+    fn parses_variant_fingerprints_with_continuations() {
+        let board = parse(
+            "name = Test\n\
+             compatible = vendor,test\n\
+             bl2 = b04b7abaad152f5708d8aff216a0765b5bef4f726beeda1c5f199376c8434934\n\
+             bl31 = 1f6444e2244fd19af655132aaaa1758a81798dd5c851fbe46e85567f915c7db9\n\
+             bl33 = 183713ccea4b270136f43c4e4e2863080b24497356e384f94409b3e236eb3571\n\
+             variants = affb2547abd073c1474e6eb01e7ab9831565e98a384b8b9f9221b29f4a32a237, \\\n\
+                        9ff891ae6a4ad59c48cc3a5e582f916b777a48a8d5a59e3f22b8b21567b2b905, \\\n\
+                        259fd78ed8f3cb03fee8dab192526f717422bce62e4b4e6254b4bd6179d72f16\n",
+        )
+        .unwrap();
+        assert_eq!(board.variants.len(), 1);
+        assert_eq!(
+            board.variants[0].bl2,
+            digest("affb2547abd073c1474e6eb01e7ab9831565e98a384b8b9f9221b29f4a32a237")
+        );
+        assert_eq!(board.fingerprints().count(), 2);
+    }
+
+    #[test]
+    fn identifies_a_firmware_variant_of_the_same_board() {
+        let tyfca1 = all()
+            .iter()
+            .find(|board| board.name == "TYFCA1-2P5G")
+            .expect("TYFCA1 must be embedded");
+        let variant = tyfca1.variants[0];
+        let digests = PayloadDigests {
+            bl2: variant.bl2,
+            bl31: variant.bl31,
+            bl33: variant.bl33,
+        };
+        assert_eq!(identify(&digests).unwrap().name, "TYFCA1-2P5G");
+        assert_eq!(
+            identify_boot(&digests).unwrap().compatible,
+            "tianyi,tyfca1-2p5g"
+        );
+        assert!(describe(&digests).starts_with("TYFCA1-2P5G"));
     }
 
     #[test]

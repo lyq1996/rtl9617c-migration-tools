@@ -20,7 +20,7 @@ chmod +x /tmp/rtl9617c-migration-tools
 ```
 
 2. 打开 `http://<设备IP>:3333/`，下载需要保留的分区；
-3. 上传本机型的 `u-boot.bin`：工具解析镜像，BL2/BL31 与本机 `mtd0` 一致才允许刷入；
+3. 上传本机型的完整引导镜像：工具按 BL2/BL31 识别机型，同一机型的不同出厂固件批次均可刷入；
 4. 提示：`Both FIP slots rewritten in /dev/mtd0 (12 eraseblocks, standby first, readback verified); U-Boot 232752 bytes, 0 bytes headroom` 即为完成；
 5. 使用 [rtl9617c-factory](https://github.com/lyq1996/rtl9617c-factory) 组装 Factory 分区；
 6. 重启，按住reset键，等待led以流水灯展示，通过web访问 `http://192.168.0.1/`，按 U-Boot 指引刷入固件。
@@ -43,10 +43,12 @@ compatible = youhua,pt1500-h10-ct-2p5g
 bl2        = <BL2 payload 的 SHA-256>
 bl31       = <BL31 payload 的 SHA-256>
 bl33       = <BL33 payload 的 SHA-256>
+variants   = <另一批次的 bl2,bl31,bl33>, <再一批次的 bl2,bl31,bl33>
 ```
 
-机型按原厂 `mtd0` 中 FIP 的 BL2、BL31、BL33 三个 payload 的 SHA-256 识别。
-刷入时只校验上传镜像的 BL2、BL31 与本机 `mtd0` 逐字节一致。
+机型按原厂 `mtd0` 中 FIP 的 BL2、BL31 识别；BL33 会被本工具重写，不参与机型判定。
+`variants` 列出同一型号的其他出厂固件批次，用分号分隔；三元组顺序为 `bl2,bl31,bl33`。
+刷入时校验上传镜像与本机属于同一机型（允许跨批次），并拒绝跨机型镜像。
 页面会显示识别出的机型，请选择对应硬件版本的 U-Boot 镜像。
 
 ## 内核模块

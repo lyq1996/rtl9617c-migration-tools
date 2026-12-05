@@ -279,11 +279,14 @@ fn same_boot_layout(current: &[u8], next: &[u8], start: usize, end: usize) -> bo
     (start..end).all(|offset| current[offset] == next[offset] || gpt_variable(offset))
 }
 
-pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
+/// Validate everything that must stay identical between the device and a
+/// replacement image, except the BL2/BL31 payloads. Those are checked either
+/// byte-for-byte (`preserves_device`) or by model identity (`loader::plan`).
+pub fn preserves_layout(next: &[u8], current: &[u8]) -> Result<(), String> {
     if current.len() != BOOT_SIZE {
         return Err("The current boot partition is not 2 MiB".to_string());
     }
-    let image = parse_boot_image(next)?;
+    let _image = parse_boot_image(next)?;
     if !gpt_checksums_valid(current) {
         return Err("The GPT on this device fails its own checksums".to_string());
     }
@@ -302,12 +305,20 @@ pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
     if !same_boot_layout(current, next, 0x1c_0000, BOOT_SIZE) {
         return Err("The new image changes the reserved tail of this device".to_string());
     }
+    Ok(())
+}
+
+/// Strict check: the upload must carry exactly the device's own BL2/BL31.
+pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
+    preserves_layout(next, current)?;
 
     let old = parse(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
         .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
+    let new = parse(&next[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
+        .map_err(|error| format!("The uploaded image cannot be parsed: {error}"))?;
     for (uuid, name) in [(UUID_TB_FW, "BL2"), (UUID_BL31, "BL31")] {
         let a = old.require(&uuid, name)?;
-        let b = image[0].require(&uuid, name)?;
+        let b = new.require(&uuid, name)?;
         if current[FIP_OFFSETS[0] + a.offset..FIP_OFFSETS[0] + a.offset + a.size]
             != next[FIP_OFFSETS[0] + b.offset..FIP_OFFSETS[0] + b.offset + b.size]
         {
