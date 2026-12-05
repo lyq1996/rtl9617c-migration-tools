@@ -98,6 +98,24 @@ impl Fip {
     }
 }
 
+/// Return the device-pinned BL2 and BL31 payloads from slot 0. These bytes
+/// must never be replaced by this tool: only BL33 is ours to change.
+pub fn boot_chain(image: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    if image.len() != BOOT_SIZE {
+        return Err(format!(
+            "Boot image is {} bytes; the boot partition is {BOOT_SIZE}",
+            image.len()
+        ));
+    }
+    let fip = parse(&image[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])?;
+    let payload = |uuid: &[u8; 16], name: &str| -> Result<Vec<u8>, String> {
+        let entry = fip.require(uuid, name)?;
+        let start = FIP_OFFSETS[0] + entry.offset;
+        Ok(image[start..start + entry.size].to_vec())
+    };
+    Ok((payload(&UUID_TB_FW, "BL2")?, payload(&UUID_BL31, "BL31")?))
+}
+
 pub fn parse(slot: &[u8]) -> Result<Fip, String> {
     let size = slot.len();
     if size < TOC_HEADER_SIZE + TOC_ENTRY_SIZE {
@@ -279,11 +297,22 @@ fn same_boot_layout(current: &[u8], next: &[u8], start: usize, end: usize) -> bo
     (start..end).all(|offset| current[offset] == next[offset] || gpt_variable(offset))
 }
 
-pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
+/// Validate everything that must stay identical between the device and a
+/// replacement image, except the BL2/BL31 payloads. Those are checked either
+/// byte-for-byte (`preserves_device`) or by model identity (`loader::plan`).
+pub fn preserves_layout(next: &[u8], current: &[u8]) -> Result<(), String> {
     if current.len() != BOOT_SIZE {
         return Err("The current boot partition is not 2 MiB".to_string());
     }
-    let image = parse_boot_image(next)?;
+    let _image = parse_boot_image(next)?;
+    // The install writes both slots from this image; a divergent fallback
+    // slot would leave an unverified copy behind.
+    let first = FIP_OFFSETS[0];
+    for offset in FIP_OFFSETS {
+        if next[first..first + FIP_SIZE] != next[offset..offset + FIP_SIZE] {
+            return Err("The two FIP slots of the upload disagree".to_string());
+        }
+    }
     if !gpt_checksums_valid(current) {
         return Err("The GPT on this device fails its own checksums".to_string());
     }
@@ -302,12 +331,20 @@ pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
     if !same_boot_layout(current, next, 0x1c_0000, BOOT_SIZE) {
         return Err("The new image changes the reserved tail of this device".to_string());
     }
+    Ok(())
+}
+
+/// Strict check: the upload must carry exactly the device's own BL2/BL31.
+pub fn preserves_device(next: &[u8], current: &[u8]) -> Result<(), String> {
+    preserves_layout(next, current)?;
 
     let old = parse(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
         .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
+    let new = parse(&next[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
+        .map_err(|error| format!("The uploaded image cannot be parsed: {error}"))?;
     for (uuid, name) in [(UUID_TB_FW, "BL2"), (UUID_BL31, "BL31")] {
         let a = old.require(&uuid, name)?;
-        let b = image[0].require(&uuid, name)?;
+        let b = new.require(&uuid, name)?;
         if current[FIP_OFFSETS[0] + a.offset..FIP_OFFSETS[0] + a.offset + a.size]
             != next[FIP_OFFSETS[0] + b.offset..FIP_OFFSETS[0] + b.offset + b.size]
         {
