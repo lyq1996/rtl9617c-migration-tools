@@ -7,7 +7,7 @@
 //!
 //! `MIGRATION_BOOT_BACKUP` / `MIGRATION_UPLOAD` override the defaults.
 
-use rtl9617c_migration_tools::{board, fip, loader};
+use rtl9617c_migration_tools::{fip, loader};
 
 /// Env var wins; otherwise fall back to tests/fixtures/<fallback>.
 fn read_input(env: &str, fallback: &str) -> Option<Vec<u8>> {
@@ -20,13 +20,6 @@ fn read_input(env: &str, fallback: &str) -> Option<Vec<u8>> {
         .join("tests/fixtures")
         .join(fallback);
     std::fs::read(&path).ok()
-}
-
-fn short(digest: [u8; 32]) -> String {
-    digest[..4]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn fixture() -> Option<(Vec<u8>, Vec<u8>)> {
@@ -48,18 +41,13 @@ fn probe_reports_the_plan_outcome() {
         return;
     };
     match loader::plan(&current, &upload) {
-        Ok(plan) => {
-            let (bl2, bl31) = fip::boot_chain(&plan.image).expect("selected image must parse");
-            println!(
-                "ACCEPT: bl2 {}, bl31 {}, bl33 {} bytes at slot offset 0x{:x}, capacity {}, headroom {}",
-                short(fip::sha256(&bl2)),
-                short(fip::sha256(&bl31)),
-                plan.bl33_size,
-                plan.bl33_offset,
-                plan.bl33_capacity,
-                plan.headroom()
-            );
-        }
+        Ok(plan) => println!(
+            "ACCEPT: bl33 {} bytes at slot offset 0x{:x}, capacity {}, headroom {}",
+            plan.bl33_size,
+            plan.bl33_offset,
+            plan.bl33_capacity,
+            plan.headroom()
+        ),
         Err(error) => println!("REJECT: {error}"),
     }
 }
@@ -74,8 +62,12 @@ fn full_image_preserves_the_device() {
     let plan = loader::plan(&current, &upload).expect("the packaged boot image must be accepted");
     let image = &plan.image;
 
-    // GPT GUIDs/crc fields legitimately differ between units and batches;
-    // `preserves_layout` below checks the invariant part of those areas.
+    assert_eq!(&image[..0x4_0000], &current[..0x4_0000], "GPT area changed");
+    assert_eq!(
+        &image[0x1c_0000..],
+        &current[0x1c_0000..],
+        "reserved tail changed"
+    );
 
     for offset in fip::FIP_OFFSETS {
         let old =
@@ -83,6 +75,20 @@ fn full_image_preserves_the_device() {
         let new =
             fip::parse(&image[offset..offset + fip::FIP_SIZE]).expect("the new FIP must parse");
         assert_eq!(old.entries.len(), new.entries.len(), "entry count changed");
+
+        for role in [fip::UUID_TB_FW, fip::UUID_BL31] {
+            let old_entry = old.payload(&role).unwrap();
+            let new_entry = new.payload(&role).unwrap();
+            assert_eq!(
+                old_entry.size, new_entry.size,
+                "pinned payload size changed"
+            );
+            assert_eq!(
+                &current[offset + old_entry.offset..][..old_entry.size],
+                &image[offset + new_entry.offset..][..new_entry.size],
+                "pinned payload changed"
+            );
+        }
     }
 
     assert_eq!(
@@ -90,39 +96,8 @@ fn full_image_preserves_the_device() {
         &image[0x10_0000..0x1c_0000],
         "the two FIP copies diverge"
     );
-
-    // BL2/BL31 may differ between factory batches of the same model.
-    let current_digests = fip::payload_digests(&current[0x4_0000..0x4_0000 + fip::FIP_SIZE])
-        .expect("the device FIP must parse");
-    let upload_digests = fip::payload_digests(&image[0x4_0000..0x4_0000 + fip::FIP_SIZE])
-        .expect("the upload FIP must parse");
-    let current_board = board::identify_boot(&current_digests).expect("device is a known model");
-    let upload_board = board::identify_boot(&upload_digests).expect("upload is a known model");
-    assert_eq!(
-        current_board.compatible, upload_board.compatible,
-        "cross-model images must be refused"
-    );
-
-    fip::preserves_layout(image, &current)
-        .expect("the packaged image must pass the layout-preservation gates");
-}
-
-/// A tar set must select the image carrying this unit's own boot chain.
-#[test]
-fn image_set_selects_the_device_own_boot_chain() {
-    let Some(current) = read_input("MIGRATION_BOOT_BACKUP", "stock-mtd0.bin") else {
-        return;
-    };
-    let Some(set) = read_input("MIGRATION_BOOT_SET", "boot-images.tar") else {
-        eprintln!("skip: MIGRATION_BOOT_SET not set and no tests/fixtures/boot-images.tar");
-        return;
-    };
-    let plan = loader::plan(&current, &set).expect("a matching image must be found");
-    assert_eq!(
-        fip::boot_chain(&plan.image).unwrap(),
-        fip::boot_chain(&current).unwrap(),
-        "the selected image must carry this unit's BL2/BL31"
-    );
+    fip::preserves_device(image, &current)
+        .expect("the packaged image must pass the device-preservation gates");
 }
 
 /// A bare U-Boot upload is refused with guidance, not silently patched.

@@ -66,12 +66,12 @@
   <section id="step-flash" class="step" aria-labelledby="flash-title" hidden>
     <h2 id="flash-title" data-t="flashTitle">Install U-Boot</h2>
     <p><span data-t="ubootSource">Upload the mtd0 image from</span>
-      <a href="https://github.com/lyq1996/rtl9617c-uboot" target="_blank" rel="noopener noreferrer">rtl9617c-uboot</a><span data-t="ubootSuffix">, then upload the complete boot image or a tar set containing one image per firmware batch.</span></p>
+      <a href="https://github.com/lyq1996/rtl9617c-uboot" target="_blank" rel="noopener noreferrer">rtl9617c-uboot</a><span data-t="ubootSuffix">, A stand-alone U-Boot unable to pass the FIP certificate check.</span></p>
     <form id="flash-form">
-      <label><span data-t="imageLabel">complete 2 MiB boot image, or a tar set of boot images</span>
+      <label><span data-t="imageLabel">complete 2 MiB boot image</span>
         <input id="image" name="image" type="file" required>
       </label>
-      <p class="warn" data-t="boardCheck">The tool picks the image whose BL2 and BL31 match this unit byte for byte; another batch's boot chain is never written.</p>
+      <p class="warn" data-t="boardCheck">The image is accepted only when its BL2 and BL31 match this unit's boot partition.</p>
       <p class="warn" data-t="keepPower">Do not cut power while the write is in progress.</p>
       <p class="hint"><span data-t="recoveryPrefix">After rebooting, open</span> <a href="http://192.168.0.1/">192.168.0.1</a> <span data-t="recoverySuffix">to continue in U-Boot.</span></p>
       <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -101,9 +101,9 @@ const words = {
     insideUbi: 'in ubi_device',
     flashTitle: 'Install U-Boot',
     ubootSource: 'Upload the mtd0 image from',
-    ubootSuffix: ', then upload the complete boot image or a tar set containing one image per firmware batch.',
-    imageLabel: 'complete 2 MiB boot image, or a tar set of boot images',
-    boardCheck: 'The tool picks the image whose BL2 and BL31 match this unit byte for byte; another batch’s boot chain is never written.',
+    ubootSuffix: ', A stand-alone U-Boot unable to pass the FIP certificate check.',
+    imageLabel: 'complete 2 MiB boot image',
+    boardCheck: 'The image is accepted only when its BL2 and BL31 match this unit\u2019s boot partition.',
     keepPower: 'Do not cut power while the write is in progress.',
     recoveryPrefix: 'After rebooting, open',
     recoverySuffix: 'to continue in U-Boot.',
@@ -127,9 +127,9 @@ const words = {
     insideUbi: '含于 ubi_device',
     flashTitle: '刷入 U-Boot',
     ubootSource: '请上传',
-    ubootSuffix: ' 中的完整 mtd0 镜像，或包含各固件批次镜像的 tar 包（单独的 U-Boot 无法通过 FIP 证书校验）。',
-    imageLabel: '完整的 2 MiB 引导镜像，或多批次镜像 tar 包',
-    boardCheck: '工具只选 BL2、BL31 与本机逐字节一致的镜像，绝不写入其他批次的引导链。',
+    ubootSuffix: ' 中的完整mtd0镜像（单独的 U-Boot 无法通过 FIP 证书校验）。',
+    imageLabel: '完整的 2 MiB 引导镜像',
+    boardCheck: '只有镜像的 BL2、BL31 与本机 boot 分区一致时才允许刷入。',
     keepPower: '写入过程中请勿断电。',
     recoveryPrefix: '重启后访问',
     recoverySuffix: '，继续在 U-Boot 中操作。',

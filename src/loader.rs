@@ -2,7 +2,6 @@
 
 use crate::board;
 use crate::fip::{self, BOOT_SIZE, FIP_OFFSETS, FIP_SIZE, UUID_BL33};
-use crate::package;
 
 #[derive(Debug, Clone)]
 pub struct Plan {
@@ -21,13 +20,6 @@ impl Plan {
     }
 }
 
-fn prefix(digest: &[u8; 32]) -> String {
-    digest[..4]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 pub fn plan(current: &[u8], upload: &[u8]) -> Result<Plan, String> {
     if current.len() != BOOT_SIZE {
         return Err(format!(
@@ -35,60 +27,30 @@ pub fn plan(current: &[u8], upload: &[u8]) -> Result<Plan, String> {
             current.len()
         ));
     }
+    if upload.len() != BOOT_SIZE {
+        return Err(format!(
+            "The upload is {} bytes. Upload a complete {BOOT_SIZE}-byte boot image instead",
+            upload.len()
+        ));
+    }
 
-    // BL2/BL31 are device-pinned. Never overwrite them with another batch's
-    // copy: select the image that already carries this unit's exact bytes.
-    let current_chain = fip::boot_chain(current)
-        .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
-
-    let mut selected: Option<(String, Vec<u8>, [fip::Fip; 2])> = None;
-    for (name, image) in package::entries(upload)? {
-        if image.len() != BOOT_SIZE {
-            continue;
-        }
-        let Ok(parsed) = fip::parse_boot_image(&image) else {
-            continue;
-        };
-        let first = FIP_OFFSETS[0];
-        if image[first..first + FIP_SIZE] != image[FIP_OFFSETS[1]..FIP_OFFSETS[1] + FIP_SIZE] {
-            continue;
-        }
-        let Ok(chain) = fip::boot_chain(&image) else {
-            continue;
-        };
-        if chain == current_chain {
-            selected = Some((name, image, parsed));
-            break;
+    let parsed = fip::parse_boot_image(upload)?;
+    // The install writes each slot from this image; two diverging slots
+    // would leave the fallback slot unverified, so require byte equality.
+    let first = FIP_OFFSETS[0];
+    for offset in FIP_OFFSETS {
+        if upload[first..first + FIP_SIZE] != upload[offset..offset + FIP_SIZE] {
+            return Err("The two FIP slots of the upload disagree".to_string());
         }
     }
 
-    let (_name, upload, parsed) = match selected {
-        Some(found) => found,
-        None => {
-            if upload.len() == BOOT_SIZE {
-                return Err(match fip::preserves_device(upload, current) {
-                    Ok(()) => "No boot image matches this unit".to_string(),
-                    Err(error) => error,
-                });
-            }
-            let bl2 = fip::sha256(&current_chain.0);
-            let bl31 = fip::sha256(&current_chain.1);
-            return Err(format!(
-                "No image in the boot-image set matches this unit's BL2 ({}) / BL31 ({})",
-                prefix(&bl2),
-                prefix(&bl31)
-            ));
-        }
-    };
-
-    fip::preserves_device(&upload, current)?;
+    fip::preserves_device(upload, current)?;
 
     let entry = parsed[0].require(&UUID_BL33, "BL33/U-Boot")?.clone();
-    let current_digests =
-        fip::payload_digests(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
-            .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
-    let board = board::identify_boot(&current_digests);
-    let unknown_variant = board.is_none();
+    let digests = fip::payload_digests(&current[FIP_OFFSETS[0]..FIP_OFFSETS[0] + FIP_SIZE])
+        .map_err(|error| format!("The boot partition on this device cannot be parsed: {error}"))?;
+    let board = board::identify(&digests);
+    let unknown_variant = !board::known_boot(&digests);
     let warning = if unknown_variant {
         "The device's BL2/BL31 are not in the known board table; flashing an \
          unknown variant requires manual confirmation"
