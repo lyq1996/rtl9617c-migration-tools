@@ -22,6 +22,13 @@ fn read_input(env: &str, fallback: &str) -> Option<Vec<u8>> {
     std::fs::read(&path).ok()
 }
 
+fn short(digest: [u8; 32]) -> String {
+    digest[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn fixture() -> Option<(Vec<u8>, Vec<u8>)> {
     let current = read_input("MIGRATION_BOOT_BACKUP", "stock-mtd0.bin")?;
     let upload = read_input("MIGRATION_UPLOAD", "boot.bin")?;
@@ -41,13 +48,18 @@ fn probe_reports_the_plan_outcome() {
         return;
     };
     match loader::plan(&current, &upload) {
-        Ok(plan) => println!(
-            "ACCEPT: bl33 {} bytes at slot offset 0x{:x}, capacity {}, headroom {}",
-            plan.bl33_size,
-            plan.bl33_offset,
-            plan.bl33_capacity,
-            plan.headroom()
-        ),
+        Ok(plan) => {
+            let (bl2, bl31) = fip::boot_chain(&plan.image).expect("selected image must parse");
+            println!(
+                "ACCEPT: bl2 {}, bl31 {}, bl33 {} bytes at slot offset 0x{:x}, capacity {}, headroom {}",
+                short(fip::sha256(&bl2)),
+                short(fip::sha256(&bl31)),
+                plan.bl33_size,
+                plan.bl33_offset,
+                plan.bl33_capacity,
+                plan.headroom()
+            );
+        }
         Err(error) => println!("REJECT: {error}"),
     }
 }
@@ -93,6 +105,24 @@ fn full_image_preserves_the_device() {
 
     fip::preserves_layout(image, &current)
         .expect("the packaged image must pass the layout-preservation gates");
+}
+
+/// A tar set must select the image carrying this unit's own boot chain.
+#[test]
+fn image_set_selects_the_device_own_boot_chain() {
+    let Some(current) = read_input("MIGRATION_BOOT_BACKUP", "stock-mtd0.bin") else {
+        return;
+    };
+    let Some(set) = read_input("MIGRATION_BOOT_SET", "boot-images.tar") else {
+        eprintln!("skip: MIGRATION_BOOT_SET not set and no tests/fixtures/boot-images.tar");
+        return;
+    };
+    let plan = loader::plan(&current, &set).expect("a matching image must be found");
+    assert_eq!(
+        fip::boot_chain(&plan.image).unwrap(),
+        fip::boot_chain(&current).unwrap(),
+        "the selected image must carry this unit's BL2/BL31"
+    );
 }
 
 /// A bare U-Boot upload is refused with guidance, not silently patched.

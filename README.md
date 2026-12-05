@@ -20,7 +20,7 @@ chmod +x /tmp/rtl9617c-migration-tools
 ```
 
 2. 打开 `http://<设备IP>:3333/`，下载需要保留的分区；
-3. 上传本机型的完整引导镜像：工具按 BL2/BL31 识别机型，同一机型的不同出厂固件批次均可刷入；
+3. 上传本机型的完整引导镜像，或包含各固件批次镜像的 tar 包：工具只选 BL2/BL31 与本机逐字节一致的那一份；
 4. 提示：`Both FIP slots rewritten in /dev/mtd0 (12 eraseblocks, standby first, readback verified); U-Boot 232752 bytes, 0 bytes headroom` 即为完成；
 5. 使用 [rtl9617c-factory](https://github.com/lyq1996/rtl9617c-factory) 组装 Factory 分区；
 6. 重启，按住reset键，等待led以流水灯展示，通过web访问 `http://192.168.0.1/`，按 U-Boot 指引刷入固件。
@@ -47,8 +47,9 @@ variants   = <另一批次的 bl2,bl31,bl33>, <再一批次的 bl2,bl31,bl33>
 ```
 
 机型按原厂 `mtd0` 中 FIP 的 BL2、BL31 识别；BL33 会被本工具重写，不参与机型判定。
-`variants` 列出同一型号的其他出厂固件批次，用分号分隔；三元组顺序为 `bl2,bl31,bl33`。
-刷入时校验上传镜像与本机属于同一机型（允许跨批次），并拒绝跨机型镜像。
+`variants` 只用于把不同出厂固件批次显示为同一机型，用分号分隔；三元组顺序为 `bl2,bl31,bl33`。
+刷入时**只接受 BL2、BL31 与本机逐字节一致的镜像**，绝不把其他批次的引导链写到本机。
+多个批次可以打成一个未压缩 tar 包上传，工具会按本机 BL2/BL31 自动挑选对应镜像；单文件镜像仍然可以直接上传。
 页面会显示识别出的机型，请选择对应硬件版本的 U-Boot 镜像。
 
 ## 内核模块
