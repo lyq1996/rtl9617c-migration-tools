@@ -15,7 +15,10 @@ mod linux_app {
     use tokio_util::io::ReaderStream;
 
     const INDEX_HTML: &str = include_str!("index.html");
-    const MAX_UPLOAD_SIZE: usize = fip::BOOT_SIZE + 1024 * 1024;
+    // A tar set can carry one full 2 MiB boot image per firmware batch.
+    // Allow four so the multipart body itself (boundaries, field names and
+    // tar padding) still fits; two images need roughly 4 MiB on the wire.
+    const MAX_UPLOAD_SIZE: usize = 4 * fip::BOOT_SIZE;
     static FLASH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
     #[derive(Serialize)]
