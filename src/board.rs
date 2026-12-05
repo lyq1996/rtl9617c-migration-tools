@@ -240,12 +240,11 @@ mod tests {
     }
 
     #[test]
-    fn names_and_compatible_are_unique() {
+    fn names_are_unique() {
         let boards = all();
         for (index, board) in boards.iter().enumerate() {
             for other in &boards[index + 1..] {
                 assert_ne!(board.name, other.name);
-                assert_ne!(board.compatible, other.compatible);
             }
         }
     }
@@ -372,23 +371,20 @@ mod tests {
     }
 
     #[test]
-    fn identifies_a_firmware_variant_of_the_same_board() {
-        let tyfca1 = all()
-            .iter()
-            .find(|board| board.name == "TYFCA1-2P5G")
-            .expect("TYFCA1 must be embedded");
-        let variant = tyfca1.variants[0];
-        let digests = PayloadDigests {
-            bl2: variant.bl2,
-            bl31: variant.bl31,
-            bl33: variant.bl33,
-        };
-        assert_eq!(identify(&digests).unwrap().name, "TYFCA1-2P5G");
-        assert_eq!(
-            identify_boot(&digests).unwrap().compatible,
-            "tianyi,tyfca1-2p5g"
-        );
-        assert!(describe(&digests).starts_with("TYFCA1-2P5G"));
+    fn identifies_tyfca1_firmware_batches_by_name() {
+        let find = |name: &str| all().iter().find(|board| board.name == name).unwrap();
+        for name in ["TYFCA1-2P5G V1.0.4", "TYFCA1-2P5G V1.0.5"] {
+            let board = find(name);
+            assert_eq!(board.compatible, "tianyi,tyfca1-2p5g");
+            let digests = PayloadDigests {
+                bl2: board.bl2,
+                bl31: board.bl31,
+                bl33: board.bl33,
+            };
+            assert_eq!(identify(&digests).unwrap().name, name);
+            assert_eq!(identify_boot(&digests).unwrap().name, name);
+            assert!(describe(&digests).starts_with(name));
+        }
     }
 
     #[test]
