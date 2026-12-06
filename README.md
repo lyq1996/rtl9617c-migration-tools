@@ -2,7 +2,7 @@
 
 适配机型：
 
-- Tianyi TYFZA1 4GE（`tianyi-tyfza1-4ge`）
+- Tianyi TYFZA1 4GE V1.0.4（`tianyi-tyfza1-4ge`）
 - Tianyi TYFZA1 4GE V1.0.5（`tianyi-tyfza1-4ge`）
 - Tianyi TYFZA1 2.5G V1.0.4（`tianyi-tyfza1-2p5g`）
 - Tianyi TYFZA1 2.5G V1.0.5（`tianyi-tyfza1-2p5g`）

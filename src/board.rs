@@ -221,7 +221,7 @@ mod tests {
     fn identical_fingerprints_are_listed_as_candidates() {
         let find = |name: &str| all().iter().find(|board| board.name == name).unwrap();
         let tyfza1_2p5g = find("TYFZA1-2P5G V1.0.4");
-        let tyfza1_4ge = find("TYFZA1-4GE");
+        let tyfza1_4ge = find("TYFZA1-4GE V1.0.4");
         assert_eq!(
             (tyfza1_2p5g.bl2, tyfza1_2p5g.bl31, tyfza1_2p5g.bl33),
             (tyfza1_4ge.bl2, tyfza1_4ge.bl31, tyfza1_4ge.bl33)
@@ -233,7 +233,7 @@ mod tests {
         };
         let text = describe(&digests);
         assert!(text.contains("TYFZA1-2P5G V1.0.4"), "{text}");
-        assert!(text.contains("TYFZA1-4GE"), "{text}");
+        assert!(text.contains("TYFZA1-4GE V1.0.4"), "{text}");
         assert!(text.contains('\n'), "{text}");
     }
 
