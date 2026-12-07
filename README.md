@@ -2,12 +2,10 @@
 
 适配机型：
 
-- Tianyi TYFZA1 4GE V1.0.4（`tianyi-tyfza1-4ge`）
-- Tianyi TYFZA1 4GE V1.0.5（`tianyi-tyfza1-4ge`）
-- Tianyi TYFZA1 2.5G V1.0.4（`tianyi-tyfza1-2p5g`）
-- Tianyi TYFZA1 2.5G V1.0.5（`tianyi-tyfza1-2p5g`）
-- Tianyi TYFCA1 2.5G V1.0.4（`tianyi-tyfca1-2p5g`）
-- Tianyi TYFCA1 2.5G V1.0.5（`tianyi-tyfca1-2p5g`）
+- Tianyi TYFZA1 V1.0.4（`tianyi-tyfza1`）
+- Tianyi TYFZA1 V1.0.5（`tianyi-tyfza1`）
+- Tianyi TYFCA1 V1.0.4（`tianyi-tyfca1`）
+- Tianyi TYFCA1 V1.0.5（`tianyi-tyfca1`）
 - Youhua PT1500-H10-CT 2.5G（`youhua-pt1500-h10-ct-2p5g`）
 - Youhua PT1570-H10-CT 2.5G（`youhua-pt1570-h10-ct-2p5g`）
 - Youhua PT1570-H10-CU 2.5G（`youhua-pt1570-h10-cu-2p5g`）
@@ -50,7 +48,7 @@ bl33       = <BL33 payload 的 SHA-256>
 
 机型按原厂 `mtd0` 中 FIP 的 BL2、BL31、BL33 三个 payload 的 SHA-256 识别。
 刷入时只校验上传镜像的 BL2、BL31 与本机 `mtd0` 逐字节一致。
-页面会显示识别出的机型，请选择对应硬件版本的 U-Boot 镜像。
+页面会显示识别出的机型，可能存在候选型号，请选择对应硬件版本的 U-Boot 镜像。
 
 ## 内核模块
 

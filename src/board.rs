@@ -218,22 +218,20 @@ mod tests {
     }
 
     #[test]
-    fn identical_fingerprints_are_listed_as_candidates() {
+    fn shared_bl2_bl31_are_listed_as_candidates() {
         let find = |name: &str| all().iter().find(|board| board.name == name).unwrap();
-        let tyfza1_2p5g = find("TYFZA1-2P5G V1.0.4");
-        let tyfza1_4ge = find("TYFZA1-4GE V1.0.4");
-        assert_eq!(
-            (tyfza1_2p5g.bl2, tyfza1_2p5g.bl31, tyfza1_2p5g.bl33),
-            (tyfza1_4ge.bl2, tyfza1_4ge.bl31, tyfza1_4ge.bl33)
-        );
+        let tyfza1 = find("TYFZA1 V1.0.4");
+        let tyfca1 = find("TYFCA1 V1.0.4");
+        assert_eq!((tyfza1.bl2, tyfza1.bl31), (tyfca1.bl2, tyfca1.bl31));
+        assert_ne!(tyfza1.bl33, tyfca1.bl33);
         let digests = PayloadDigests {
-            bl2: tyfza1_2p5g.bl2,
-            bl31: tyfza1_2p5g.bl31,
-            bl33: tyfza1_2p5g.bl33,
+            bl2: tyfza1.bl2,
+            bl31: tyfza1.bl31,
+            bl33: [0x55; 32],
         };
         let text = describe(&digests);
-        assert!(text.contains("TYFZA1-2P5G V1.0.4"), "{text}");
-        assert!(text.contains("TYFZA1-4GE V1.0.4"), "{text}");
+        assert!(text.contains("TYFZA1 V1.0.4"), "{text}");
+        assert!(text.contains("TYFCA1 V1.0.4"), "{text}");
         assert!(text.contains('\n'), "{text}");
     }
 
