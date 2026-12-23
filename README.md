@@ -2,6 +2,7 @@
 
 适配机型：
 
+- Tianyi TYFZA1 V1.0.3（`tianyi-tyfza1`）
 - Tianyi TYFZA1 V1.0.4（`tianyi-tyfza1`）
 - Tianyi TYFZA1 V1.0.5（`tianyi-tyfza1`）
 - Tianyi TYFCA1 V1.0.4（`tianyi-tyfca1`）
