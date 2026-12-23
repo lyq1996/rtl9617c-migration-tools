@@ -11,6 +11,7 @@
 - Youhua PT1570-H10-CT 2.5G（`youhua-pt1570-h10-ct-2p5g`）
 - Youhua PT1570-H10-CU 2.5G（`youhua-pt1570-h10-cu-2p5g`）
 - Youhua PT1570-R10-CU 4GE（`youhua-pt1570-r10-cu-4ge`）
+- Youhua PT1570-R10-C 4GE（`youhua-pt1570-r10-c-4ge`）
 
 ## 使用
 
