@@ -1,6 +1,6 @@
 [package]
 name = "rtl9617c-migration-tools"
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-2.0-only"
 include = [
